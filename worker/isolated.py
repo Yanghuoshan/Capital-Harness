@@ -70,7 +70,8 @@ def score(rows, signal, start, end, fee, stress=""):
         action = pending.pop(i, None)
         if action is not None and bid and ask and volume:
             price = ask if action else bid
-            size = min(volume, max(0, cash*UNIT//(5*price)) if action else qty)
+            target = (cash*UNIT + qty*close)//(5*price)
+            size = min(volume, max(0, target-qty) if action else qty)
             size = size//STEP*STEP
             value = size*price//UNIT
             if value >= 5*UNIT:
@@ -88,11 +89,52 @@ def score(rows, signal, start, end, fee, stress=""):
     return {"net": last-100*UNIT, "maxDD": dd, "fills": fills}, deltas
 
 
+def strategy(closes, spec):
+    """Compose causal entry/exit rules. Only the fixed interpreter runs in the worker."""
+    fast, slow = spec["fast"], spec["slow"]
+    trending = signals(closes, fast, slow)
+    active = False
+    out = []
+    for i, price in enumerate(closes):
+        if i < slow:
+            out.append(False)
+            continue
+        past = closes[i-slow:i]
+        kind = spec["family"]
+        if kind == "breakout":
+            buy = price > max(past)
+            sell = price < min(past[-fast:])
+        elif kind == "reversion":
+            buy = price*slow*10000 < sum(past)*(10000-spec["threshold"])
+            sell = price*fast >= sum(past[-fast:])
+        else:
+            buy = trending[i] and price*10000 > past[-fast]*(10000+spec["threshold"])
+            sell = not trending[i]
+        if kind == "breakout":
+            buy = buy and price*10000 > max(past)*(10000+spec["threshold"])
+        volatility = (max(past)-min(past))*10000//price
+        if buy:
+            gates = {
+                "risingMean": sum(past[-fast:]) > sum(closes[i-fast-1:i-1]),
+                "aboveSlow": price*slow > sum(past),
+                "positiveMomentum": price > past[-fast],
+                "calm": volatility <= spec["rangeLimit"]//2,
+                "pullback": price < past[-1],
+            }
+            buy = all(gates[key] for key in spec["gates"])
+        if sell or volatility > spec["rangeLimit"]:
+            active = False
+        elif buy:
+            active = True
+        out.append(active)
+    return out
+
+
 def study(payload):
     rows = payload["rows"]
     closes = [row[0] for row in rows]
     base = signals(closes)
-    trial = signals(closes, 10, 50)
+    trial = strategy(closes, payload["spec"]) if "spec" in payload else signals(closes, 10, 50)
     windows, blocks = [], []
     for start, end in payload["windows"]:
         assert 60 <= start < end <= len(rows)

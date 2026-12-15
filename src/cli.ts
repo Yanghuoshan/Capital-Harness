@@ -9,6 +9,8 @@ import { advance, compare, config, dump, matrix } from './experiment.ts'
 import { loadMarket, synthetic, type Bar } from './market.ts'
 import { lifecycle } from './lifecycle.ts'
 import { signals, study } from './worker.ts'
+import { generation, confirmWinner, ollama, evolutionHash } from './evolution.ts'
+import { DAY } from './core.ts'
 import { settle } from './gateway.ts'
 const {
   positionals: [cmd, arg, extra, amount, price],
@@ -21,6 +23,8 @@ const {
     scenario: { type: 'string', default: 'mixed' },
     fixed: { type: 'string', default: '0.01' },
     out: { type: 'string' },
+    rounds: { type: 'string', default: '12' },
+    ollama: { type: 'string' },
     ablation: { type: 'boolean', default: false },
     help: { type: 'boolean' },
   },
@@ -44,7 +48,8 @@ async function main() {
     v.out ??
     join('runs', new Date().toISOString().replace(/[:.]/g, '-') + '-' + randomUUID().slice(0, 6))
   if (v.help || !cmd) {
-    console.log(`Capital Harness 0.1 · 仅离线模拟
+    console.log(`Capital Harness 0.2 · 仅离线模拟
+  evolve [FILE.csv|FILE.parquet] [--rounds 12 --ollama MODEL --out DIR]
   demo [--days 90 --seed 42 --scenario mixed --fixed 0.01 --ablation --out DIR]
   replay FILE.csv|FILE.parquet [--out DIR]
   matrix [--days 90 --seed 42 --out DIR]
@@ -55,6 +60,71 @@ async function main() {
   resolve BOOK.sqlite ORDER_ID QTY PRICE
   refund BOOK.sqlite RECEIPT AMOUNT
   settle BOOK.sqlite CALL_ID AMOUNT`)
+    return
+  }
+  if (cmd === 'evolve') {
+    const rounds = Number(v.rounds)
+    check(Number.isInteger(rounds) && rounds >= 1 && rounds <= 24, 'INVALID_ROUNDS')
+    const planner = v.ollama ? ollama(v.ollama) : undefined
+    const bars = arg ? await loadMarket(arg) : synthetic(1100, seed)
+    const strategy = config(bars, 'E', {
+      seed,
+      fixed,
+      modelHash: sha([evolutionHash, v.ollama ?? 'UCB']),
+    })
+    const cfg = { ...strategy, start: bars.at(-1)!.time + DAY / 6, days: 1 }
+    mkdirSync(dir, { recursive: true })
+    dump(join(dir, 'manifest.json'), {
+      cfg,
+      rounds,
+      planner: v.ollama ?? 'UCB',
+      source: arg ? 'local' : 'synthetic',
+      evolutionHash,
+    })
+    const b = new Book(join(dir, 'research.sqlite'), { config: cfg })
+    try {
+      const decisions = []
+      for (let i = 0; i < rounds; i++) {
+        const status = await generation(b, bars, planner)
+        decisions.push(status)
+        if (status !== 'SEARCH_ONLY') break
+      }
+      const confirmation = ['SEARCH_ONLY', 'WAIT'].includes(decisions.at(-1)!)
+        ? confirmWinner(b, bars)
+        : null
+      const trials = b
+        .all('SELECT result FROM experiments ORDER BY trial_no')
+        .map((r) => JSON.parse(r.result))
+      if (!b.state().terminal && !b.state().pending.length) b.tick(cfg.start + DAY)
+      const report = {
+        decisions,
+        trials,
+        confirmation,
+        snapshot: snapshot(b.state()),
+        pending: b.state().pending,
+        audit: b.verify(),
+      }
+      dump(join(dir, 'evolution.json'), report)
+      console.table(
+        trials.map(({ trial: t }) => ({
+          id: t.id,
+          parent: t.parent,
+          ...t.rule,
+          score: t.score / 1e8,
+        })),
+      )
+      print({
+        decisions,
+        confirmation,
+        model: report.snapshot.model,
+        research: report.snapshot.research,
+      })
+      console.log(join(dir, 'evolution.json'))
+      if (['MODEL_UNRESOLVED', 'INVALID_PROPOSAL', 'FAILED'].includes(decisions.at(-1)!))
+        process.exitCode = 1
+    } finally {
+      b.close()
+    }
     return
   }
   if (cmd === 'matrix') {

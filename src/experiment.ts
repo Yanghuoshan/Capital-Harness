@@ -43,6 +43,7 @@ export const codeHash = () =>
       'tools.ts',
       'market.ts',
       'worker.ts',
+      'evolution.ts',
       'experiment.ts',
       '../package-lock.json',
     ].map((path) => readFileSync(new URL(path, import.meta.url), 'utf8')),

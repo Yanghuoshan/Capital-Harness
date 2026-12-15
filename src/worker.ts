@@ -51,7 +51,7 @@ function shift(time: number, months: number) {
   return t.getTime()
 }
 type Score = { net: number; maxDD: number; fills: number }
-type Window = Record<
+export type Window = Record<
   'normal' | 'double' | 'missing' | 'partial' | 'delay',
   { baseline: Score; trial: Score; delta: number }
 >
