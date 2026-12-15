@@ -1,8 +1,22 @@
 # Capital Harness
 
-一个默认离线的 BTC/USDT 现货模拟实验。每个实例有 100 虚拟 USDT，交易、推理、实验和日常运行共用这笔本金。当可支配资金付不起最低诊断任务，而且没有待结事项或可回收资产时，实例永久终止。
+一个支持离线研究、公开行情回放和多币种持续模拟的现货实验。每个实例有 100 虚拟 USDT，交易、推理、实验和日常运行共用这笔本金。当可支配资金付不起最低诊断任务，而且没有待结事项或可回收资产时，实例永久终止。
 
-**真实支出上限为 0。** 本项目没有交易所连接、模型密钥、充值、提现、部署或常驻任务。常规回放的 Pi 复盘使用内置模拟供应商。自主研究默认使用进化搜索，也可显式选择本机模型。用它可以检查经济账和调度逻辑，不能据此判断真实模型能否盈利。
+**真实支出上限为 0。** 程序不连接交易账户，不要求交易密钥，不支持充值、提现或实盘。只有显式启动 paper 才使用公开行情，持续轮询需要 --watch。常规回放的 Pi 复盘使用内置模拟供应商。自主研究默认使用进化搜索，也可显式选择本机模型。用它可以检查经济账和调度逻辑，不能据此判断真实模型能否盈利。
+
+## v0.3 长期组合模拟
+
+安装依赖后可运行下列 100 天回放。paper 不带 --dir 时只读 Binance 公共现货行情。默认 BTC 和 ETH 共用一笔 100 虚拟 USDT，支持从 BTC、ETH、SOL、BNB 中选择 2–4 项。
+
+```sh
+npm run paper -- runs/adaptive.sqlite --start 2024-01-01 --days 100
+npm run paper -- runs/control.sqlite --start 2024-01-01 --days 100 --baseline
+npm run contrast -- runs/adaptive.sqlite runs/control.sqlite
+```
+
+[长期运行、权限边界与配对结果](docs/portfolio.md) · [systemd 服务模板](deploy/capital-paper.service)
+
+单独运行 `npm run paper -- runs/live.sqlite --days 365 --symbols BTC,ETH --watch` 可从当日 UTC 零点开始在前台轮询。到期或终止后不会自动创建后继实例。研究器通过受限因子程序改进模拟入场过滤器，在后续行情上先验证，再参与模拟决策。它不使用外部大模型。两段公开行情配对回放均未证明自主研究能提高扣费后收益。
 
 ## v0.2 自主研究与策略进化
 
@@ -29,7 +43,7 @@ npm run evolve -- history.csv --rounds 8 --ollama qwen3:8b --out runs/local-stud
 
 ## 从一次实验开始
 
-需要 Linux、Node.js 24+、npm、Python 3.10+ 和系统库 `libseccomp.so.2`（Debian/Ubuntu 的 `libseccomp2`）。Python 计算只使用标准库。安装 npm 包需要访问注册表，此后的实验可离线进行。无需配置环境变量。
+需要 Linux、Node.js 24+、npm、Python 3.10+ 和系统库 `libseccomp.so.2`（Debian/Ubuntu 的 `libseccomp2`）。Python 计算只使用标准库。安装 npm 包需要访问注册表，demo、默认 evolve 和使用本地文件的实验可离线进行。无需配置环境变量。
 
 ```sh
 npm ci --ignore-scripts

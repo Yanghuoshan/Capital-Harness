@@ -35,7 +35,10 @@ export const policy = {
   reserveCap: q('10'),
   cold: q('0.10'),
 }
+export type Position = { qty: bigint; cost: bigint; mark: bigint; target: boolean; signal: boolean }
 export type Config = {
+  symbols?: string[]
+  adaptive?: boolean
   group: Group
   start: number
   days: number
@@ -109,6 +112,14 @@ export function initial(
     time: cfg.start,
     day: 0,
     ...capital,
+    positions: cfg.symbols
+      ? (Object.fromEntries(
+          cfg.symbols.map((symbol) => [
+            symbol,
+            { qty: 0n, cost: 0n, mark: 0n, target: false, signal: false },
+          ]),
+        ) as Record<string, Position>)
+      : undefined,
     qty: 0n,
     cost: 0n,
     mark: 0n,
@@ -149,7 +160,10 @@ export function initial(
   }
 }
 export type State = ReturnType<typeof initial>
-export const exposure = (s: State) => mul(s.qty, s.mark)
+export const exposure = (s: State) =>
+  s.positions
+    ? Object.values(s.positions).reduce((v, p) => v + mul(p.qty, p.mark), 0n)
+    : mul(s.qty, s.mark)
 export const equity = (s: State) => s.cash + exposure(s) + s.c + s.r
 export const held = (s: State) => s.pending.reduce((total, p) => total + p.max, 0n)
 export const available = (s: State) => s.c - held(s)
@@ -266,9 +280,12 @@ export function evaluate(s: State, closing = false) {
     s.principal += amount
   }
   const a = available(s)
-  const sellable =
-    s.qty >= rules.step &&
-    (s.stale || !s.mark || mul((s.qty / rules.step) * rules.step, s.mark) >= rules.notional)
+  const sellable = s.positions
+    ? Object.values(s.positions).some(
+        (p) => p.qty > 0n && (s.stale || mul(p.qty, p.mark) >= rules.notional),
+      )
+    : s.qty >= rules.step &&
+      (s.stale || !s.mark || mul((s.qty / rules.step) * rules.step, s.mark) >= rules.notional)
   if (!blocked && a + free(s) < minimum && !s.order && !s.pending.length && !sellable) {
     finish(s, 'DEAD', 'INSUFFICIENT_SETTLED_CAPITAL')
     return
@@ -319,6 +336,7 @@ export function snapshot(s: State) {
     held: held(s),
     frozen: s.order?.held ?? 0n,
     btc: s.qty,
+    positions: s.positions,
     exposure: exposure(s),
     withdrawable: free(s) + max(0n, available(s)) + s.r,
     realized: s.realized,

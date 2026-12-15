@@ -1,0 +1,34 @@
+[Unit]
+Description=Capital Harness multi-asset paper simulation
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=600
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=capital-paper
+Group=capital-paper
+WorkingDirectory=/opt/Capital-Harness
+StateDirectory=capital-paper
+StateDirectoryMode=0700
+ExecStart=/usr/bin/env node --use-env-proxy src/paper.ts /var/lib/capital-paper/book.sqlite --watch --resume
+Restart=on-failure
+RestartSec=45
+TimeoutStopSec=90
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+CapabilityBoundingSet=
+MemoryMax=768M
+TasksMax=64
+
+[Install]
+WantedBy=multi-user.target

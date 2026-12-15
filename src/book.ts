@@ -21,6 +21,7 @@ import {
   closeDay,
   defaults,
   equity,
+  exposure,
   evaluate,
   finish,
   initial,
@@ -63,14 +64,13 @@ function report(s: State, lastHash: string) {
     remainingBTC: s.qty,
     operatingCost: spend(s),
     netTrading: net,
-    profitableTradingButNetLoss:
-      net + (s.qty * s.mark) / 100000000n - s.cost > 0n && equity(s) < s.startW,
+    profitableTradingButNetLoss: net + exposure(s) - s.cost > 0n && equity(s) < s.startW,
     cheapest: s.lastAlternative,
     minimum,
     settlement:
       s.pending.length || s.order
         ? 'pending'
-        : s.faults.length || s.qty
+        : s.faults.length || exposure(s)
           ? 'manual_review'
           : 'reconciled',
   }
@@ -193,7 +193,7 @@ export class Book {
     return s
   }
   private commit(s: State, type: string, data: unknown, prior?: State) {
-    evaluate(s, type === 'DAY_CLOSE')
+    evaluate(s, type === 'DAY_CLOSE' || (type === 'FRAME' && prior?.day !== s.day))
     check(
       s.cash >= 0n && s.r >= 0n && s.cost >= 0n && s.qty >= 0n && (s.order?.held ?? 0n) <= s.cash,
       'NEGATIVE_ASSET',
@@ -407,13 +407,14 @@ export class Book {
     }
     const outstanding = state.pending.filter((p) => !adjustments.some((a) => a.call_id === p.id))
     const holds = outstanding.reduce((v, p) => v + p.max, 0n)
+    const marked = state.positions ? exposure(state) : mul(qty, state.mark)
     return {
       ...base,
       W: fmt(w),
-      T: fmt(cash + mul(qty, state.mark)),
+      T: fmt(cash + marked),
       cash: fmt(cash),
       btc: fmt(qty),
-      exposure: fmt(mul(qty, state.mark)),
+      exposure: fmt(marked),
       remainingBTC: fmt(qty),
       fees: fmt(state.fees + fee),
       withdrawable: fmt(cash - q(base.frozen) + max(0n, c - holds) + state.r),
@@ -425,7 +426,7 @@ export class Book {
       settlement:
         outstanding.length || base.order
           ? 'pending'
-          : qty || state.faults.length || c < 0n
+          : marked || state.faults.length || c < 0n
             ? 'manual_review'
             : 'reconciled',
     }
@@ -491,9 +492,15 @@ export class Book {
       fees = 0n,
       cost = 0n,
       realized = 0n
+    const assets = new Map<string, { qty: bigint; cost: bigint }>()
     for (const f of this.all(
       'SELECT fills.*,orders.side FROM fills JOIN orders ON order_id=orders.id ORDER BY fills.rowid',
     )) {
+      const asset = prior.positions ? f.order_id.split(':')[0] : 'BTC'
+      if (prior.positions) check(Object.hasOwn(prior.positions, asset), 'ASSET_MISMATCH')
+      const holding = assets.get(asset) ?? { qty: 0n, cost: 0n }
+      qty = holding.qty
+      cost = holding.cost
       const value = mul(q(f.qty), q(f.price))
       check(bp(value, prior.cfg.feeBps) === q(f.fee), 'FEE_MISMATCH')
       if (f.side === 'BUY') cost += value
@@ -505,6 +512,15 @@ export class Book {
       }
       qty += q(f.qty) * (f.side === 'BUY' ? 1n : -1n)
       fees += q(f.fee)
+      assets.set(asset, { qty, cost })
+    }
+    if (prior.positions) {
+      for (const [symbol, p] of Object.entries(prior.positions)) {
+        const actual = assets.get(symbol) ?? { qty: 0n, cost: 0n }
+        check(actual.qty === p.qty && actual.cost === p.cost, 'POSITION_MISMATCH')
+      }
+      qty = assets.get('BTC')?.qty ?? 0n
+      cost = Array.from(assets.values()).reduce((v, p) => v + p.cost, 0n)
     }
     check(
       qty === prior.qty &&

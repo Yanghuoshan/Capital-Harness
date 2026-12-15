@@ -5,7 +5,10 @@ import { BAR, check, sha, utc } from './core.ts'
 import type { Bar } from './market.ts'
 
 const script = fileURLToPath(new URL('../worker/isolated.py', import.meta.url))
-export const workerHash = sha(readFileSync(script, 'utf8'))
+export const workerHash = sha([
+  readFileSync(script, 'utf8'),
+  readFileSync(new URL('../worker/factors.py', import.meta.url), 'utf8'),
+])
 export const baseline = sha([workerHash, '20/60', '20%'])
 export const candidate = sha([workerHash, '10/50', '20%'])
 export function worker<T>(data: unknown): T {

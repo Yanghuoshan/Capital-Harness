@@ -7,6 +7,9 @@ import resource
 import socket
 import sys
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import factors
+
 
 def lockdown():
     resource.setrlimit(resource.RLIMIT_CPU, (3, 3))
@@ -154,7 +157,9 @@ def study(payload):
 def main():
     lockdown()
     data = json.loads(sys.stdin.buffer.read(4 << 20))
-    if data["job"] == "probe":
+    if data["job"] == "portfolio":
+        result = factors.run(data)
+    elif data["job"] == "probe":
         result = probe()
     elif data["job"] == "signals":
         result = signals(data["closes"])
