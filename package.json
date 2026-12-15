@@ -1,0 +1,29 @@
+{
+  "name": "capital-harness",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Offline BTC/USDT survival experiment with Pi",
+  "type": "module",
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "scripts": {
+    "test": "node --test tests/*.test.ts",
+    "check": "tsc --noEmit",
+    "demo": "node src/cli.ts demo",
+    "harness": "node src/cli.ts",
+    "format": "prettier --write 'src/**/*.{js,ts}' 'tests/*.ts'"
+  },
+  "dependencies": {
+    "@earendil-works/pi-agent-core": "1.10.0",
+    "@earendil-works/pi-ai": "1.10.0",
+    "@earendil-works/pi-schema": "1.10.0",
+    "hyparquet": "1.35.1",
+    "hyparquet-writer": "0.18.9"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.5",
+    "prettier": "3.10.3",
+    "typescript": "5.9.3"
+  }
+}
